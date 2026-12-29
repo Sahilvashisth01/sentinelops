@@ -1,0 +1,50 @@
+PASS header x-content-type-options :: nosniff
+PASS header x-frame-options :: DENY
+PASS header referrer-policy :: no-referrer
+PASS header content-security-policy :: default-src 'self';frame-ancestors 'none';object-src 'none'
+PASS no X-Powered-By
+PASS API responses not cached :: no-store
+PASS CORS rejects foreign origin :: ACAO=null
+PASS alg=none token rejected
+PASS payload-tampered token rejected
+PASS garbage token rejected
+INFO created monitor in org A :: 201
+PASS org B cannot read org A monitor by id :: 404
+PASS org B cannot select org A via header :: 403
+PASS org B cannot delete org A monitor :: 404
+PASS org B cannot rename org A :: 404
+PASS mass assignment of id/org/status ignored :: id=91451e89-d3a9-4b2f-8289-e98d484ffb4e status=PAUSED
+PASS register ignores emailVerified :: false
+PASS injection attempt sort=password_hash,asc :: 400 {"timestamp":"2026-12-19T07:42:04.992Z","status":400,"code":"BAD_REQUEST","messa
+PASS injection attempt sort=name;DROP TABLE users,asc :: 400 {"timestamp":"2026-12-19T07:42:04.994Z","status":400,"code":"BAD_REQUEST","messa
+PASS injection attempt status=UP' OR '1'='1 :: 400 {"timestamp":"2026-12-19T07:42:04.995Z","status":400,"code":"BAD_REQUEST","messa
+PASS injection attempt q=%27%20OR%201%3D1-- :: 200 {"content":[],"page":0,"size":25,"totalElements":0,"totalPages":0}
+PASS injection attempt sort=__proto__,asc :: 400 {"timestamp":"2026-12-19T07:42:05.003Z","status":400,"code":"BAD_REQUEST","messa
+PASS prototype pollution payload harmless :: 200
+PASS malformed JSON gives clean 400 :: 400 {"timestamp":"2026-12-19T07:42:05.012Z","status":400,"code":"BAD_REQUEST","message":"Malformed reque
+PASS invalid id gives clean error :: 400 {"timestamp":"2026-12-19T07:42:05.014Z","status":400,"code":"BAD_REQUEST","message":"Malformed reque
+PASS unknown route gives JSON 404 :: 404 {"timestamp":"2026-12-19T07:42:05.016Z","status":404,"code":"NOT_FOUND","message
+PASS oversized body rejected (413) :: 413
+PASS login error identical for known/unknown email :: 401/401
+PASS forgot-password response identical
+INFO forgot-password exposes dev token :: yes (EXPOSE_DEV_TOKENS on in this env)
+PASS invitation cannot be accepted by a different account :: 400 {"timestamp":"2026-12-19T07:42:05.706Z","status":400,"code":"BAD_REQUEST","messa
+PASS viewer cannot create monitor :: 403
+PASS viewer cannot mint API key :: 403
+PASS viewer cannot invite/escalate :: 403
+PASS channel secret and URL not returned
+PASS monitor credential not returned
+PASS SSRF blocked http://127.0.0.1:18080/actuator/health :: 400 {"timestamp":"2026-12-19T07:42:05.962Z","status":400,"code":"BAD_REQUEST","message":"URL r
+PASS SSRF blocked http://169.254.169.254/latest/meta-data/ :: 400 {"timestamp":"2026-12-19T07:42:05.964Z","status":400,"code":"BAD_REQUEST","message":"URL r
+PASS SSRF blocked http://[::1]/ :: 400 {"timestamp":"2026-12-19T07:42:05.966Z","status":400,"code":"BAD_REQUEST","message":"URL r
+PASS SSRF blocked http://localhost:6379/ :: 400 {"timestamp":"2026-12-19T07:42:05.968Z","status":400,"code":"BAD_REQUEST","message":"URL r
+PASS SSRF blocked file:///etc/passwd :: 400 {"timestamp":"2026-12-19T07:42:05.970Z","status":400,"code":"BAD_REQUEST","message":"URL r
+PASS SSRF blocked http://0x7f000001/ :: 400 {"timestamp":"2026-12-19T07:42:05.971Z","status":400,"code":"BAD_REQUEST","message":"URL r
+PASS SSRF blocked http://10.0.0.1/ :: 400 {"timestamp":"2026-12-19T07:42:05.973Z","status":400,"code":"BAD_REQUEST","message":"URL r
+PASS public health hides details :: {"status":"UP","groups":["liveness","readiness"]}
+PASS metrics need ops credentials :: 401
+PASS refresh cookie HttpOnly + SameSite :: so_refresh=…; Max-Age=1209600; Path=/api/auth; Expires=Sat, 02 Jan 2027 07:42:06 GMT; HttpOnly; SameSite=Strict
+PASS access token rejected after password change :: 401
+PASS refresh token rejected after password change :: 401
+
+48 checks, 0 FAIL

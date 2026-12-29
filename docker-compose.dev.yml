@@ -1,0 +1,32 @@
+# Development overlay: adds the controllable demo API (to simulate outages) and Mailpit (catches all e-mail),
+# and exposes the backend, PostgreSQL and Redis on localhost. Uses the non-secret values in .env.dev:
+#   docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml up --build
+services:
+  postgres:
+    ports: ["5432:5432"]
+  redis:
+    ports: ["6379:6379"]
+  backend:
+    ports: ["8080:8080"]
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+    depends_on:
+      mailpit: { condition: service_started }
+  worker:
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+    depends_on:
+      mailpit: { condition: service_started }
+
+  demo-api:
+    build: ./infra/demo-api
+    image: sentinelops/demo-api:latest
+    environment:
+      DEMO_ADMIN_TOKEN: ${DEMO_ADMIN_TOKEN:-demo-admin-token}
+    ports: ["9090:8080"]
+    networks: [internal, egress]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["8025:8025"]
+    networks: [internal]

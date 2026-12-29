@@ -1,0 +1,547 @@
+// =====================================================================
+// SentinelOps database schema (Prisma). PostgreSQL is the source of truth for all persistent state;
+// Redis only holds coordination / cache data.
+//
+// The physical schema is owned by the SQL migrations in prisma/migrations (0_init is the former Flyway
+// V1__core_schema.sql, verbatim). This file maps it for Prisma Client: models are PascalCase, fields
+// camelCase, and every table/column keeps its original name via @@map/@map.
+//
+// Database features Prisma's schema language cannot express live only in the migrations and are
+// enforced by PostgreSQL (Prisma ignores them when diffing, so they never show up as drift):
+//   - 40 CHECK constraints (enumerations such as status/severity/role and numeric ranges)
+//   - expression indexes: ux_users_email (UNIQUE lower(email)), ix_invitations_email (lower(email), status)
+//   - partial indexes: ux_incidents_active_monitor (UNIQUE, one active incident per monitor),
+//     ux_recovery_active_incident (UNIQUE, one in-flight recovery per incident), ix_monitors_due,
+//     ix_recovery_due, ix_notification_due
+// Enumerated columns are VARCHAR + CHECK (not PostgreSQL enum types), exactly as before; their allowed
+// values are mirrored as TypeScript unions in src/db/enums.ts.
+// =====================================================================
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model ApiKey {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  name           String       @db.VarChar(80)
+  prefix         String       @db.VarChar(16)
+  keyHash        String       @unique @map("key_hash") @db.VarChar(64)
+  role           String       @db.VarChar(16)
+  createdBy      String?      @map("created_by") @db.Uuid
+  lastUsedAt     DateTime?    @map("last_used_at") @db.Timestamptz(6)
+  revokedAt      DateTime?    @map("revoked_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdByUser  User?        @relation("api_keys_created_by", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  organization   Organization @relation("api_keys_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organizationId], map: "ix_api_keys_org")
+  @@map("api_keys")
+}
+
+model AuditLog {
+  id             BigInt        @id @default(autoincrement())
+  organizationId String?       @map("organization_id") @db.Uuid
+  actorId        String?       @map("actor_id") @db.Uuid
+  actorLabel     String?       @map("actor_label") @db.VarChar(320)
+  action         String        @db.VarChar(64)
+  resourceType   String        @map("resource_type") @db.VarChar(32)
+  resourceId     String?       @map("resource_id") @db.VarChar(64)
+  details        String?       @db.VarChar(2000)
+  ipAddress      String?       @map("ip_address") @db.VarChar(64)
+  correlationId  String?       @map("correlation_id") @db.VarChar(64)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor          User?         @relation("audit_logs_actor_id", fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  organization   Organization? @relation("audit_logs_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organizationId, action, createdAt(sort: Desc)], map: "ix_audit_org_action")
+  @@index([organizationId, createdAt(sort: Desc)], map: "ix_audit_org_time")
+  @@map("audit_logs")
+}
+
+model InAppNotification {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  title          String       @db.VarChar(255)
+  body           String       @db.VarChar(1000)
+  severity       String?      @db.VarChar(16)
+  link           String?      @db.VarChar(255)
+  readAt         DateTime?    @map("read_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization @relation("in_app_notifications_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user           User         @relation("in_app_notifications_user_id", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId, organizationId, createdAt(sort: Desc)], map: "ix_inapp_user")
+  @@map("in_app_notifications")
+}
+
+model IncidentEvent {
+  id             String       @id @default(uuid()) @db.Uuid
+  incidentId     String       @map("incident_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  type           String       @db.VarChar(32)
+  message        String       @db.VarChar(4000)
+  actorId        String?      @map("actor_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor          User?        @relation("incident_events_actor_id", fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  incident       Incident     @relation("incident_events_incident_id", fields: [incidentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization   Organization @relation("incident_events_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([incidentId, createdAt], map: "ix_incident_events_incident")
+  @@map("incident_events")
+}
+
+model Incident {
+  id                 String              @id @default(uuid()) @db.Uuid
+  organizationId     String              @map("organization_id") @db.Uuid
+  monitorId          String              @map("monitor_id") @db.Uuid
+  number             BigInt
+  title              String              @db.VarChar(255)
+  description        String?             @db.VarChar(2000)
+  severity           String              @db.VarChar(16)
+  status             String              @db.VarChar(16)
+  kind               String              @default("DOWN") @db.VarChar(16)
+  failureType        String?             @map("failure_type") @db.VarChar(32)
+  rootCauseCategory  String?             @map("root_cause_category") @db.VarChar(32)
+  firstFailureAt     DateTime            @map("first_failure_at") @db.Timestamptz(6)
+  firstDetectedAt    DateTime            @map("first_detected_at") @db.Timestamptz(6)
+  lastDetectedAt     DateTime            @map("last_detected_at") @db.Timestamptz(6)
+  acknowledgedAt     DateTime?           @map("acknowledged_at") @db.Timestamptz(6)
+  acknowledgedBy     String?             @map("acknowledged_by") @db.Uuid
+  assigneeId         String?             @map("assignee_id") @db.Uuid
+  resolvedAt         DateTime?           @map("resolved_at") @db.Timestamptz(6)
+  closedAt           DateTime?           @map("closed_at") @db.Timestamptz(6)
+  failedChecks       Int                 @default(0) @map("failed_checks")
+  recoveryAction     String?             @map("recovery_action") @db.VarChar(255)
+  recoveryOutcome    String?             @map("recovery_outcome") @db.VarChar(32)
+  resolutionNote     String?             @map("resolution_note") @db.VarChar(1000)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  acknowledgedByUser User?               @relation("incidents_acknowledged_by", fields: [acknowledgedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  assignee           User?               @relation("incidents_assignee_id", fields: [assigneeId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  monitor            Monitor             @relation("incidents_monitor_id", fields: [monitorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization       Organization        @relation("incidents_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  incidentEvents     IncidentEvent[]     @relation("incident_events_incident_id")
+  notificationEvents NotificationEvent[] @relation("notification_events_incident_id")
+  recoveryExecutions RecoveryExecution[] @relation("recovery_executions_incident_id")
+
+  @@unique([organizationId, number], map: "ux_incident_number")
+  @@index([monitorId, firstDetectedAt(sort: Desc)], map: "ix_incidents_monitor")
+  @@index([organizationId, status, firstDetectedAt(sort: Desc)], map: "ix_incidents_org_status")
+  @@index([organizationId, firstDetectedAt(sort: Desc)], map: "ix_incidents_org_time")
+  @@map("incidents")
+}
+
+model MaintenanceWindow {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  monitorId      String?      @map("monitor_id") @db.Uuid
+  title          String       @db.VarChar(160)
+  startsAt       DateTime     @map("starts_at") @db.Timestamptz(6)
+  endsAt         DateTime     @map("ends_at") @db.Timestamptz(6)
+  createdBy      String?      @map("created_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdByUser  User?        @relation("maintenance_windows_created_by", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  monitor        Monitor?     @relation("maintenance_windows_monitor_id", fields: [monitorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization   Organization @relation("maintenance_windows_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organizationId, startsAt, endsAt], map: "ix_maintenance_org_time")
+  @@map("maintenance_windows")
+}
+
+model MonitorCheckRollup {
+  monitorId        String       @map("monitor_id") @db.Uuid
+  organizationId   String       @map("organization_id") @db.Uuid
+  bucketStart      DateTime     @map("bucket_start") @db.Timestamptz(6)
+  totalChecks      Int          @map("total_checks")
+  successfulChecks Int          @map("successful_checks")
+  degradedChecks   Int          @map("degraded_checks")
+  failedChecks     Int          @map("failed_checks")
+  avgResponseMs    Float?       @map("avg_response_ms")
+  p50ResponseMs    Float?       @map("p50_response_ms")
+  p95ResponseMs    Float?       @map("p95_response_ms")
+  p99ResponseMs    Float?       @map("p99_response_ms")
+  maxResponseMs    Int?         @map("max_response_ms")
+  monitor          Monitor      @relation("monitor_check_rollups_monitor_id", fields: [monitorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization     Organization @relation("monitor_check_rollups_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([monitorId, bucketStart])
+  @@index([organizationId, bucketStart], map: "ix_rollups_org_time")
+  @@map("monitor_check_rollups")
+}
+
+model MonitorCheck {
+  id             BigInt       @id @default(autoincrement())
+  executionId    String       @unique(map: "ux_monitor_checks_execution") @map("execution_id") @db.VarChar(80)
+  monitorId      String       @map("monitor_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  startedAt      DateTime     @map("started_at") @db.Timestamptz(6)
+  completedAt    DateTime     @map("completed_at") @db.Timestamptz(6)
+  durationMs     Int          @map("duration_ms")
+  responseTimeMs Int?         @map("response_time_ms")
+  httpStatus     Int?         @map("http_status")
+  responseSize   BigInt?      @map("response_size")
+  result         String       @db.VarChar(16)
+  failureType    String?      @map("failure_type") @db.VarChar(32)
+  errorMessage   String?      @map("error_message") @db.VarChar(500)
+  workerId       String       @map("worker_id") @db.VarChar(80)
+  region         String       @db.VarChar(32)
+  retryCount     Int          @default(0) @map("retry_count")
+  checkKind      String       @default("SCHEDULED") @map("check_kind") @db.VarChar(16)
+  monitor        Monitor      @relation("monitor_checks_monitor_id", fields: [monitorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization   Organization @relation("monitor_checks_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([monitorId, startedAt(sort: Desc)], map: "ix_checks_monitor_time")
+  @@index([organizationId, startedAt(sort: Desc)], map: "ix_checks_org_time")
+  @@map("monitor_checks")
+}
+
+model Monitor {
+  id                   String               @id @default(uuid()) @db.Uuid
+  organizationId       String               @map("organization_id") @db.Uuid
+  name                 String               @db.VarChar(120)
+  description          String?              @db.VarChar(1000)
+  url                  String               @db.VarChar(2048)
+  httpMethod           String               @default("GET") @map("http_method") @db.VarChar(8)
+  postIsSafe           Boolean              @default(false) @map("post_is_safe")
+  expectedStatusCodes  String               @default("200-299") @map("expected_status_codes") @db.VarChar(255)
+  requestHeadersEnc    String?              @map("request_headers_enc")
+  requestBody          String?              @map("request_body")
+  authType             String               @default("NONE") @map("auth_type") @db.VarChar(16)
+  authConfigEnc        String?              @map("auth_config_enc")
+  checkIntervalSeconds Int                  @default(60) @map("check_interval_seconds")
+  timeoutMs            Int                  @default(10000) @map("timeout_ms")
+  expectedBodyContains String?              @map("expected_body_contains") @db.VarChar(500)
+  expectedJsonPath     String?              @map("expected_json_path") @db.VarChar(255)
+  expectedJsonValue    String?              @map("expected_json_value") @db.VarChar(255)
+  maxResponseTimeMs    Int                  @default(2000) @map("max_response_time_ms")
+  retryCount           Int                  @default(0) @map("retry_count")
+  retryDelayMs         Int                  @default(1000) @map("retry_delay_ms")
+  followRedirects      Boolean              @default(false) @map("follow_redirects")
+  region               String               @default("default") @db.VarChar(32)
+  failureThreshold     Int                  @default(3) @map("failure_threshold")
+  recoveryThreshold    Int                  @default(2) @map("recovery_threshold")
+  degradedThreshold    Int                  @default(3) @map("degraded_threshold")
+  recoveryPolicyId     String?              @map("recovery_policy_id") @db.Uuid
+  active               Boolean              @default(true)
+  status               String               @default("PENDING") @db.VarChar(16)
+  flapping             Boolean              @default(false)
+  consecutiveFailures  Int                  @default(0) @map("consecutive_failures")
+  consecutiveSuccesses Int                  @default(0) @map("consecutive_successes")
+  consecutiveSlow      Int                  @default(0) @map("consecutive_slow")
+  firstFailureAt       DateTime?            @map("first_failure_at") @db.Timestamptz(6)
+  lastFailureType      String?              @map("last_failure_type") @db.VarChar(32)
+  lastCheckedAt        DateTime?            @map("last_checked_at") @db.Timestamptz(6)
+  lastResponseTimeMs   Int?                 @map("last_response_time_ms")
+  lastStatusCode       Int?                 @map("last_status_code")
+  lastStatusChangeAt   DateTime?            @map("last_status_change_at") @db.Timestamptz(6)
+  nextCheckAt          DateTime?            @map("next_check_at") @db.Timestamptz(6)
+  version              BigInt               @default(0)
+  createdBy            String?              @map("created_by") @db.Uuid
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdByUser        User?                @relation("monitors_created_by", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  organization         Organization         @relation("monitors_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  recoveryPolicy       RecoveryPolicy?      @relation("monitors_recovery_policy_id", fields: [recoveryPolicyId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  incidents            Incident[]           @relation("incidents_monitor_id")
+  maintenanceWindows   MaintenanceWindow[]  @relation("maintenance_windows_monitor_id")
+  monitorCheckRollups  MonitorCheckRollup[] @relation("monitor_check_rollups_monitor_id")
+  monitorChecks        MonitorCheck[]       @relation("monitor_checks_monitor_id")
+  notificationEvents   NotificationEvent[]  @relation("notification_events_monitor_id")
+  recoveryExecutions   RecoveryExecution[]  @relation("recovery_executions_monitor_id")
+  statusPageMonitors   StatusPageMonitor[]  @relation("status_page_monitors_monitor_id")
+
+  @@unique([organizationId, name], map: "ux_monitor_name")
+  @@index([organizationId, status], map: "ix_monitors_org_status")
+  @@map("monitors")
+}
+
+model NotificationChannel {
+  id                 String              @id @default(uuid()) @db.Uuid
+  organizationId     String              @map("organization_id") @db.Uuid
+  name               String              @db.VarChar(120)
+  type               String              @db.VarChar(16)
+  configEnc          String              @map("config_enc")
+  configHint         String?             @map("config_hint") @db.VarChar(255)
+  minSeverity        String              @default("WARNING") @map("min_severity") @db.VarChar(16)
+  monitorIds         String?             @map("monitor_ids")
+  notifyOnOpen       Boolean             @default(true) @map("notify_on_open")
+  notifyOnResolve    Boolean             @default(true) @map("notify_on_resolve")
+  notifyOnEscalation Boolean             @default(true) @map("notify_on_escalation")
+  cooldownSeconds    Int                 @default(300) @map("cooldown_seconds")
+  enabled            Boolean             @default(true)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization       Organization        @relation("notification_channels_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  notificationEvents NotificationEvent[] @relation("notification_events_channel_id")
+
+  @@unique([organizationId, name], map: "ux_channel_name")
+  @@map("notification_channels")
+}
+
+model NotificationEvent {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @map("organization_id") @db.Uuid
+  channelId      String?              @map("channel_id") @db.Uuid
+  incidentId     String?              @map("incident_id") @db.Uuid
+  monitorId      String?              @map("monitor_id") @db.Uuid
+  eventType      String               @map("event_type") @db.VarChar(32)
+  dedupKey       String               @unique(map: "ux_notification_dedup") @map("dedup_key") @db.VarChar(200)
+  subject        String               @db.VarChar(255)
+  body           String               @db.VarChar(4000)
+  severity       String?              @db.VarChar(16)
+  status         String               @db.VarChar(16)
+  attempts       Int                  @default(0)
+  maxAttempts    Int                  @default(5) @map("max_attempts")
+  nextAttemptAt  DateTime?            @map("next_attempt_at") @db.Timestamptz(6)
+  lastError      String?              @map("last_error") @db.VarChar(500)
+  sentAt         DateTime?            @map("sent_at") @db.Timestamptz(6)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  channel        NotificationChannel? @relation("notification_events_channel_id", fields: [channelId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  incident       Incident?            @relation("notification_events_incident_id", fields: [incidentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  monitor        Monitor?             @relation("notification_events_monitor_id", fields: [monitorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization   Organization         @relation("notification_events_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organizationId, createdAt(sort: Desc)], map: "ix_notification_org_time")
+  @@map("notification_events")
+}
+
+model OrganizationInvitation {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  email          String       @db.VarChar(320)
+  role           String       @db.VarChar(16)
+  tokenHash      String       @unique @map("token_hash") @db.VarChar(64)
+  invitedBy      String?      @map("invited_by") @db.Uuid
+  status         String       @default("PENDING") @db.VarChar(16)
+  expiresAt      DateTime     @map("expires_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  invitedByUser  User?        @relation("organization_invitations_invited_by", fields: [invitedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  organization   Organization @relation("organization_invitations_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([organizationId, status], map: "ix_invitations_org")
+  @@map("organization_invitations")
+}
+
+model OrganizationMember {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  role           String       @db.VarChar(16)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization @relation("organization_members_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  user           User         @relation("organization_members_user_id", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([organizationId, userId], map: "ux_org_member")
+  @@index([userId], map: "ix_org_members_user")
+  @@map("organization_members")
+}
+
+model Organization {
+  id                      String                   @id @default(uuid()) @db.Uuid
+  name                    String                   @db.VarChar(120)
+  slug                    String                   @unique @db.VarChar(80)
+  checkRetentionDays      Int                      @default(30) @map("check_retention_days")
+  incidentSeq             BigInt                   @default(0) @map("incident_seq")
+  createdBy               String?                  @map("created_by") @db.Uuid
+  createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdByUser           User?                    @relation("organizations_created_by", fields: [createdBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  apiKeies                ApiKey[]                 @relation("api_keys_organization_id")
+  auditLogs               AuditLog[]               @relation("audit_logs_organization_id")
+  inAppNotifications      InAppNotification[]      @relation("in_app_notifications_organization_id")
+  incidentEvents          IncidentEvent[]          @relation("incident_events_organization_id")
+  incidents               Incident[]               @relation("incidents_organization_id")
+  maintenanceWindows      MaintenanceWindow[]      @relation("maintenance_windows_organization_id")
+  monitorCheckRollups     MonitorCheckRollup[]     @relation("monitor_check_rollups_organization_id")
+  monitorChecks           MonitorCheck[]           @relation("monitor_checks_organization_id")
+  monitors                Monitor[]                @relation("monitors_organization_id")
+  notificationChannels    NotificationChannel[]    @relation("notification_channels_organization_id")
+  notificationEvents      NotificationEvent[]      @relation("notification_events_organization_id")
+  organizationInvitations OrganizationInvitation[] @relation("organization_invitations_organization_id")
+  organizationMembers     OrganizationMember[]     @relation("organization_members_organization_id")
+  recoveryExecutions      RecoveryExecution[]      @relation("recovery_executions_organization_id")
+  recoveryPolicies        RecoveryPolicy[]         @relation("recovery_policies_organization_id")
+  statusPageAnnouncements StatusPageAnnouncement[] @relation("status_page_announcements_organization_id")
+  statusPages             StatusPage[]             @relation("status_pages_organization_id")
+
+  @@map("organizations")
+}
+
+model RecoveryExecution {
+  id             String          @id @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  incidentId     String          @map("incident_id") @db.Uuid
+  monitorId      String          @map("monitor_id") @db.Uuid
+  policyId       String?         @map("policy_id") @db.Uuid
+  status         String          @db.VarChar(20)
+  phase          String          @default("ACTION") @db.VarChar(16)
+  attempt        Int             @default(0)
+  maxAttempts    Int             @map("max_attempts")
+  nextRunAt      DateTime?       @map("next_run_at") @db.Timestamptz(6)
+  leaseUntil     DateTime?       @map("lease_until") @db.Timestamptz(6)
+  startedAt      DateTime?       @map("started_at") @db.Timestamptz(6)
+  finishedAt     DateTime?       @map("finished_at") @db.Timestamptz(6)
+  approvedBy     String?         @map("approved_by") @db.Uuid
+  outcomeMessage String?         @map("outcome_message") @db.VarChar(1000)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  approvedByUser User?           @relation("recovery_executions_approved_by", fields: [approvedBy], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  incident       Incident        @relation("recovery_executions_incident_id", fields: [incidentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  monitor        Monitor         @relation("recovery_executions_monitor_id", fields: [monitorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  organization   Organization    @relation("recovery_executions_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  policy         RecoveryPolicy? @relation("recovery_executions_policy_id", fields: [policyId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  recoverySteps  RecoveryStep[]  @relation("recovery_steps_execution_id")
+
+  @@index([organizationId, createdAt(sort: Desc)], map: "ix_recovery_org_time")
+  @@map("recovery_executions")
+}
+
+model RecoveryPolicy {
+  id                       String              @id @default(uuid()) @db.Uuid
+  organizationId           String              @map("organization_id") @db.Uuid
+  name                     String              @db.VarChar(120)
+  description              String?             @db.VarChar(500)
+  enabled                  Boolean             @default(true)
+  minSeverity              String              @default("MAJOR") @map("min_severity") @db.VarChar(16)
+  actions                  String              @db.VarChar(255)
+  initialDelaySeconds      Int                 @default(10) @map("initial_delay_seconds")
+  maxAttempts              Int                 @default(3) @map("max_attempts")
+  backoffBaseSeconds       Int                 @default(10) @map("backoff_base_seconds")
+  backoffMultiplier        Decimal             @default(2.0) @map("backoff_multiplier") @db.Decimal(4, 2)
+  maxBackoffSeconds        Int                 @default(300) @map("max_backoff_seconds")
+  cooldownSeconds          Int                 @default(600) @map("cooldown_seconds")
+  actionTimeoutSeconds     Int                 @default(10) @map("action_timeout_seconds")
+  verificationChecks       Int                 @default(2) @map("verification_checks")
+  verificationDelaySeconds Int                 @default(5) @map("verification_delay_seconds")
+  requiresApproval         Boolean             @default(false) @map("requires_approval")
+  webhookUrl               String?             @map("webhook_url") @db.VarChar(2048)
+  webhookSecretEnc         String?             @map("webhook_secret_enc")
+  webhookIdempotent        Boolean             @default(false) @map("webhook_idempotent")
+  escalateOnFailure        Boolean             @default(true) @map("escalate_on_failure")
+  createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization             Organization        @relation("recovery_policies_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  monitors                 Monitor[]           @relation("monitors_recovery_policy_id")
+  recoveryExecutions       RecoveryExecution[] @relation("recovery_executions_policy_id")
+
+  @@unique([organizationId, name], map: "ux_recovery_policy_name")
+  @@map("recovery_policies")
+}
+
+model RecoveryStep {
+  id          String            @id @default(uuid()) @db.Uuid
+  executionId String            @map("execution_id") @db.Uuid
+  attempt     Int
+  action      String            @db.VarChar(32)
+  status      String            @db.VarChar(16)
+  detail      String?           @db.VarChar(1000)
+  durationMs  Int?              @map("duration_ms")
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  execution   RecoveryExecution @relation("recovery_steps_execution_id", fields: [executionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([executionId, createdAt], map: "ix_recovery_steps_exec")
+  @@map("recovery_steps")
+}
+
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.VarChar(64)
+  familyId   String    @map("family_id") @db.Uuid
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedBy String?   @map("replaced_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  userAgent  String?   @map("user_agent") @db.VarChar(255)
+  ipAddress  String?   @map("ip_address") @db.VarChar(64)
+  user       User      @relation("refresh_tokens_user_id", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([familyId], map: "ix_refresh_tokens_family")
+  @@index([userId], map: "ix_refresh_tokens_user")
+  @@map("refresh_tokens")
+}
+
+model StatusPageAnnouncement {
+  id             String       @id @default(uuid()) @db.Uuid
+  statusPageId   String       @map("status_page_id") @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  kind           String       @db.VarChar(16)
+  title          String       @db.VarChar(160)
+  body           String       @db.VarChar(2000)
+  startsAt       DateTime     @default(now()) @map("starts_at") @db.Timestamptz(6)
+  endsAt         DateTime?    @map("ends_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization @relation("status_page_announcements_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  statusPage     StatusPage   @relation("status_page_announcements_status_page_id", fields: [statusPageId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([statusPageId, startsAt(sort: Desc)], map: "ix_announcements_page")
+  @@map("status_page_announcements")
+}
+
+model StatusPageMonitor {
+  statusPageId String     @map("status_page_id") @db.Uuid
+  monitorId    String     @map("monitor_id") @db.Uuid
+  displayName  String     @map("display_name") @db.VarChar(120)
+  position     Int        @default(0)
+  monitor      Monitor    @relation("status_page_monitors_monitor_id", fields: [monitorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  statusPage   StatusPage @relation("status_page_monitors_status_page_id", fields: [statusPageId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([statusPageId, monitorId])
+  @@map("status_page_monitors")
+}
+
+model StatusPage {
+  id                      String                   @id @default(uuid()) @db.Uuid
+  organizationId          String                   @map("organization_id") @db.Uuid
+  slug                    String                   @unique @db.VarChar(80)
+  title                   String                   @db.VarChar(120)
+  description             String?                  @db.VarChar(1000)
+  published               Boolean                  @default(true)
+  createdAt               DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization            Organization             @relation("status_pages_organization_id", fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  statusPageAnnouncements StatusPageAnnouncement[] @relation("status_page_announcements_status_page_id")
+  statusPageMonitors      StatusPageMonitor[]      @relation("status_page_monitors_status_page_id")
+
+  @@index([organizationId], map: "ix_status_pages_org")
+  @@map("status_pages")
+}
+
+model User {
+  id                         String                   @id @default(uuid()) @db.Uuid
+  email                      String                   @db.VarChar(320)
+  passwordHash               String                   @map("password_hash") @db.VarChar(100)
+  fullName                   String                   @map("full_name") @db.VarChar(120)
+  emailVerified              Boolean                  @default(false) @map("email_verified")
+  emailVerifyTokenHash       String?                  @map("email_verify_token_hash") @db.VarChar(64)
+  passwordResetTokenHash     String?                  @map("password_reset_token_hash") @db.VarChar(64)
+  passwordResetExpiresAt     DateTime?                @map("password_reset_expires_at") @db.Timestamptz(6)
+  theme                      String                   @default("dark") @db.VarChar(10)
+  notifyEmail                Boolean                  @default(true) @map("notify_email")
+  notifyInApp                Boolean                  @default(true) @map("notify_in_app")
+  lastLoginAt                DateTime?                @map("last_login_at") @db.Timestamptz(6)
+  createdAt                  DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  acknowledgedIncidents      Incident[]               @relation("incidents_acknowledged_by")
+  approvedRecoveryExecutions RecoveryExecution[]      @relation("recovery_executions_approved_by")
+  assignedIncidents          Incident[]               @relation("incidents_assignee_id")
+  auditLogs                  AuditLog[]               @relation("audit_logs_actor_id")
+  createdApiKeys             ApiKey[]                 @relation("api_keys_created_by")
+  createdMaintenanceWindows  MaintenanceWindow[]      @relation("maintenance_windows_created_by")
+  createdMonitors            Monitor[]                @relation("monitors_created_by")
+  createdOrganizations       Organization[]           @relation("organizations_created_by")
+  inAppNotifications         InAppNotification[]      @relation("in_app_notifications_user_id")
+  incidentEvents             IncidentEvent[]          @relation("incident_events_actor_id")
+  organizationMembers        OrganizationMember[]     @relation("organization_members_user_id")
+  refreshTokens              RefreshToken[]           @relation("refresh_tokens_user_id")
+  sentInvitations            OrganizationInvitation[] @relation("organization_invitations_invited_by")
+
+  @@map("users")
+}

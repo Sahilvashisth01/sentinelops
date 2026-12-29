@@ -1,0 +1,28 @@
+PASS 1. login through nginx :: HTTP 200
+PASS alert channels created (email, webhook, slack) :: 201,201,201
+PASS channel secrets not returned by the API
+PASS recovery policy (approval required) :: HTTP 201
+PASS 2. create monitor :: HTTP 201
+PASS worker executes checks, monitor UP
+PASS browser signed in via nginx, monitor page shows UP
+PASS 3-4. outage detected, incident created :: MAJOR OPEN after 19.2 s
+PASS 10a. browser shows DOWN live (no reload)
+PASS 5a. e-mail and webhook alerts SENT :: {"Deploy e-mail":"SENT","Deploy webhook":"SENT","Deploy Slack":"FAILED"}
+PASS 5b. e-mail received by SMTP server (Mailpit) :: subject "[SentinelOps] [MAJOR] Deploy API 1797669352852 is down"
+PASS 5c. unreachable Slack recorded as failed with retry, not dropped :: FAILED, attempts 1, next 2026-12-19T08:36:18.288Z, error "Host name could not be resolved"
+PASS 6a. recovery waits for approval :: PENDING_APPROVAL
+PASS 6b. nothing executed before approval :: restart hook calls: 0
+PASS 6c. approve recovery :: HTTP 200
+PASS 7. recovery webhook executed exactly once :: calls: 1
+PASS 8. verification health checks passed :: SUCCEEDED, 2 verify steps
+PASS 9. incident resolved only after verification :: outcome RECOVERED
+PASS 10b. browser shows recovery live (no reload)
+PASS 10c. STOMP events received :: MONITOR_STATUS_CHANGED,METRICS_UPDATED,INCIDENT_CREATED,NOTIFICATION_CREATED,ALERT_FAILED,ALERT_DELIVERED,RECOVERY_UPDATED,INCIDENT_UPDATED,RECOVERY_STARTED,INCIDENT_RESOLVED,RECOVERY_COMPLETED
+PASS resolution e-mail delivered :: 2 messages to the on-call address
+PASS isolation: org B cannot read A incident/monitor :: 404/404
+PASS isolation: org B cannot select org A :: HTTP 403
+PASS isolation: org B cannot approve A recovery :: HTTP 404
+PASS isolation: org B incident list empty
+PASS isolation: org B STOMP subscription to org A rejected :: Not a member of this organization
+
+26/26 checks passed

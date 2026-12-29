@@ -1,0 +1,656 @@
+{
+  "tables": {
+    "api_keys": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "name": "character varying(80) NOT NULL",
+        "prefix": "character varying(16) NOT NULL",
+        "key_hash": "character varying(64) NOT NULL",
+        "role": "character varying(16) NOT NULL",
+        "created_by": "uuid NULL",
+        "last_used_at": "timestamp with time zone NULL",
+        "revoked_at": "timestamp with time zone NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "api_keys_created_by_fkey": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL",
+        "api_keys_key_hash_key": "UNIQUE (key_hash)",
+        "api_keys_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "api_keys_pkey": "PRIMARY KEY (id)",
+        "api_keys_role_check": "CHECK (role::text = ANY (ARRAY['ADMIN'::character varying, 'MEMBER'::character varying, 'VIEWER'::character varying]::text[]))"
+      },
+      "indexes": {
+        "api_keys_key_hash_key": "CREATE UNIQUE INDEX api_keys_key_hash_key ON public.api_keys USING btree (key_hash)",
+        "api_keys_pkey": "CREATE UNIQUE INDEX api_keys_pkey ON public.api_keys USING btree (id)",
+        "ix_api_keys_org": "CREATE INDEX ix_api_keys_org ON public.api_keys USING btree (organization_id)"
+      }
+    },
+    "audit_logs": {
+      "columns": {
+        "id": "bigint NOT NULL DEFAULT nextval('audit_logs_id_seq'::regclass)",
+        "organization_id": "uuid NULL",
+        "actor_id": "uuid NULL",
+        "actor_label": "character varying(320) NULL",
+        "action": "character varying(64) NOT NULL",
+        "resource_type": "character varying(32) NOT NULL",
+        "resource_id": "character varying(64) NULL",
+        "details": "character varying(2000) NULL",
+        "ip_address": "character varying(64) NULL",
+        "correlation_id": "character varying(64) NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "audit_logs_actor_id_fkey": "FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL",
+        "audit_logs_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "audit_logs_pkey": "PRIMARY KEY (id)"
+      },
+      "indexes": {
+        "audit_logs_pkey": "CREATE UNIQUE INDEX audit_logs_pkey ON public.audit_logs USING btree (id)",
+        "ix_audit_org_action": "CREATE INDEX ix_audit_org_action ON public.audit_logs USING btree (organization_id, action, created_at DESC)",
+        "ix_audit_org_time": "CREATE INDEX ix_audit_org_time ON public.audit_logs USING btree (organization_id, created_at DESC)"
+      }
+    },
+    "in_app_notifications": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "user_id": "uuid NOT NULL",
+        "title": "character varying(255) NOT NULL",
+        "body": "character varying(1000) NOT NULL",
+        "severity": "character varying(16) NULL",
+        "link": "character varying(255) NULL",
+        "read_at": "timestamp with time zone NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "in_app_notifications_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "in_app_notifications_pkey": "PRIMARY KEY (id)",
+        "in_app_notifications_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+      },
+      "indexes": {
+        "in_app_notifications_pkey": "CREATE UNIQUE INDEX in_app_notifications_pkey ON public.in_app_notifications USING btree (id)",
+        "ix_inapp_user": "CREATE INDEX ix_inapp_user ON public.in_app_notifications USING btree (user_id, organization_id, created_at DESC)"
+      }
+    },
+    "incident_events": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "incident_id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "type": "character varying(32) NOT NULL",
+        "message": "character varying(4000) NOT NULL",
+        "actor_id": "uuid NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "incident_events_actor_id_fkey": "FOREIGN KEY (actor_id) REFERENCES users(id) ON DELETE SET NULL",
+        "incident_events_incident_id_fkey": "FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE",
+        "incident_events_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "incident_events_pkey": "PRIMARY KEY (id)"
+      },
+      "indexes": {
+        "incident_events_pkey": "CREATE UNIQUE INDEX incident_events_pkey ON public.incident_events USING btree (id)",
+        "ix_incident_events_incident": "CREATE INDEX ix_incident_events_incident ON public.incident_events USING btree (incident_id, created_at)"
+      }
+    },
+    "incidents": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "monitor_id": "uuid NOT NULL",
+        "number": "bigint NOT NULL",
+        "title": "character varying(255) NOT NULL",
+        "description": "character varying(2000) NULL",
+        "severity": "character varying(16) NOT NULL",
+        "status": "character varying(16) NOT NULL",
+        "kind": "character varying(16) NOT NULL DEFAULT 'DOWN'::character varying",
+        "failure_type": "character varying(32) NULL",
+        "root_cause_category": "character varying(32) NULL",
+        "first_failure_at": "timestamp with time zone NOT NULL",
+        "first_detected_at": "timestamp with time zone NOT NULL",
+        "last_detected_at": "timestamp with time zone NOT NULL",
+        "acknowledged_at": "timestamp with time zone NULL",
+        "acknowledged_by": "uuid NULL",
+        "assignee_id": "uuid NULL",
+        "resolved_at": "timestamp with time zone NULL",
+        "closed_at": "timestamp with time zone NULL",
+        "failed_checks": "integer NOT NULL DEFAULT 0",
+        "recovery_action": "character varying(255) NULL",
+        "recovery_outcome": "character varying(32) NULL",
+        "resolution_note": "character varying(1000) NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "incidents_acknowledged_by_fkey": "FOREIGN KEY (acknowledged_by) REFERENCES users(id) ON DELETE SET NULL",
+        "incidents_assignee_id_fkey": "FOREIGN KEY (assignee_id) REFERENCES users(id) ON DELETE SET NULL",
+        "incidents_kind_check": "CHECK (kind::text = ANY (ARRAY['DOWN'::character varying, 'DEGRADED'::character varying]::text[]))",
+        "incidents_monitor_id_fkey": "FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+        "incidents_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "incidents_pkey": "PRIMARY KEY (id)",
+        "incidents_severity_check": "CHECK (severity::text = ANY (ARRAY['INFO'::character varying, 'WARNING'::character varying, 'MAJOR'::character varying, 'CRITICAL'::character varying]::text[]))",
+        "incidents_status_check": "CHECK (status::text = ANY (ARRAY['OPEN'::character varying, 'ACKNOWLEDGED'::character varying, 'INVESTIGATING'::character varying, 'RESOLVED'::character varying, 'CLOSED'::character varying]::text[]))",
+        "ux_incident_number": "UNIQUE (organization_id, number)"
+      },
+      "indexes": {
+        "incidents_pkey": "CREATE UNIQUE INDEX incidents_pkey ON public.incidents USING btree (id)",
+        "ix_incidents_monitor": "CREATE INDEX ix_incidents_monitor ON public.incidents USING btree (monitor_id, first_detected_at DESC)",
+        "ix_incidents_org_status": "CREATE INDEX ix_incidents_org_status ON public.incidents USING btree (organization_id, status, first_detected_at DESC)",
+        "ix_incidents_org_time": "CREATE INDEX ix_incidents_org_time ON public.incidents USING btree (organization_id, first_detected_at DESC)",
+        "ux_incident_number": "CREATE UNIQUE INDEX ux_incident_number ON public.incidents USING btree (organization_id, number)",
+        "ux_incidents_active_monitor": "CREATE UNIQUE INDEX ux_incidents_active_monitor ON public.incidents USING btree (monitor_id) WHERE ((status)::text = ANY ((ARRAY['OPEN'::character varying, 'ACKNOWLEDGED'::character varying, 'INVESTIGATING'::character varying])::text[]))"
+      }
+    },
+    "maintenance_windows": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "monitor_id": "uuid NULL",
+        "title": "character varying(160) NOT NULL",
+        "starts_at": "timestamp with time zone NOT NULL",
+        "ends_at": "timestamp with time zone NOT NULL",
+        "created_by": "uuid NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "maintenance_windows_check": "CHECK (ends_at > starts_at)",
+        "maintenance_windows_created_by_fkey": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL",
+        "maintenance_windows_monitor_id_fkey": "FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+        "maintenance_windows_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "maintenance_windows_pkey": "PRIMARY KEY (id)"
+      },
+      "indexes": {
+        "ix_maintenance_org_time": "CREATE INDEX ix_maintenance_org_time ON public.maintenance_windows USING btree (organization_id, starts_at, ends_at)",
+        "maintenance_windows_pkey": "CREATE UNIQUE INDEX maintenance_windows_pkey ON public.maintenance_windows USING btree (id)"
+      }
+    },
+    "monitor_check_rollups": {
+      "columns": {
+        "monitor_id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "bucket_start": "timestamp with time zone NOT NULL",
+        "total_checks": "integer NOT NULL",
+        "successful_checks": "integer NOT NULL",
+        "degraded_checks": "integer NOT NULL",
+        "failed_checks": "integer NOT NULL",
+        "avg_response_ms": "double precision NULL",
+        "p50_response_ms": "double precision NULL",
+        "p95_response_ms": "double precision NULL",
+        "p99_response_ms": "double precision NULL",
+        "max_response_ms": "integer NULL"
+      },
+      "constraints": {
+        "monitor_check_rollups_monitor_id_fkey": "FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+        "monitor_check_rollups_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "monitor_check_rollups_pkey": "PRIMARY KEY (monitor_id, bucket_start)"
+      },
+      "indexes": {
+        "ix_rollups_org_time": "CREATE INDEX ix_rollups_org_time ON public.monitor_check_rollups USING btree (organization_id, bucket_start)",
+        "monitor_check_rollups_pkey": "CREATE UNIQUE INDEX monitor_check_rollups_pkey ON public.monitor_check_rollups USING btree (monitor_id, bucket_start)"
+      }
+    },
+    "monitor_checks": {
+      "columns": {
+        "id": "bigint NOT NULL DEFAULT nextval('monitor_checks_id_seq'::regclass)",
+        "execution_id": "character varying(80) NOT NULL",
+        "monitor_id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "started_at": "timestamp with time zone NOT NULL",
+        "completed_at": "timestamp with time zone NOT NULL",
+        "duration_ms": "integer NOT NULL",
+        "response_time_ms": "integer NULL",
+        "http_status": "integer NULL",
+        "response_size": "bigint NULL",
+        "result": "character varying(16) NOT NULL",
+        "failure_type": "character varying(32) NULL",
+        "error_message": "character varying(500) NULL",
+        "worker_id": "character varying(80) NOT NULL",
+        "region": "character varying(32) NOT NULL",
+        "retry_count": "integer NOT NULL DEFAULT 0",
+        "check_kind": "character varying(16) NOT NULL DEFAULT 'SCHEDULED'::character varying"
+      },
+      "constraints": {
+        "monitor_checks_check_kind_check": "CHECK (check_kind::text = ANY (ARRAY['SCHEDULED'::character varying, 'MANUAL'::character varying, 'VERIFICATION'::character varying]::text[]))",
+        "monitor_checks_monitor_id_fkey": "FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+        "monitor_checks_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "monitor_checks_pkey": "PRIMARY KEY (id)",
+        "monitor_checks_result_check": "CHECK (result::text = ANY (ARRAY['SUCCESS'::character varying, 'DEGRADED'::character varying, 'FAILURE'::character varying]::text[]))",
+        "ux_monitor_checks_execution": "UNIQUE (execution_id)"
+      },
+      "indexes": {
+        "ix_checks_monitor_time": "CREATE INDEX ix_checks_monitor_time ON public.monitor_checks USING btree (monitor_id, started_at DESC)",
+        "ix_checks_org_time": "CREATE INDEX ix_checks_org_time ON public.monitor_checks USING btree (organization_id, started_at DESC)",
+        "monitor_checks_pkey": "CREATE UNIQUE INDEX monitor_checks_pkey ON public.monitor_checks USING btree (id)",
+        "ux_monitor_checks_execution": "CREATE UNIQUE INDEX ux_monitor_checks_execution ON public.monitor_checks USING btree (execution_id)"
+      }
+    },
+    "monitors": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "name": "character varying(120) NOT NULL",
+        "description": "character varying(1000) NULL",
+        "url": "character varying(2048) NOT NULL",
+        "http_method": "character varying(8) NOT NULL DEFAULT 'GET'::character varying",
+        "post_is_safe": "boolean NOT NULL DEFAULT false",
+        "expected_status_codes": "character varying(255) NOT NULL DEFAULT '200-299'::character varying",
+        "request_headers_enc": "text NULL",
+        "request_body": "text NULL",
+        "auth_type": "character varying(16) NOT NULL DEFAULT 'NONE'::character varying",
+        "auth_config_enc": "text NULL",
+        "check_interval_seconds": "integer NOT NULL DEFAULT 60",
+        "timeout_ms": "integer NOT NULL DEFAULT 10000",
+        "expected_body_contains": "character varying(500) NULL",
+        "expected_json_path": "character varying(255) NULL",
+        "expected_json_value": "character varying(255) NULL",
+        "max_response_time_ms": "integer NOT NULL DEFAULT 2000",
+        "retry_count": "integer NOT NULL DEFAULT 0",
+        "retry_delay_ms": "integer NOT NULL DEFAULT 1000",
+        "follow_redirects": "boolean NOT NULL DEFAULT false",
+        "region": "character varying(32) NOT NULL DEFAULT 'default'::character varying",
+        "failure_threshold": "integer NOT NULL DEFAULT 3",
+        "recovery_threshold": "integer NOT NULL DEFAULT 2",
+        "degraded_threshold": "integer NOT NULL DEFAULT 3",
+        "recovery_policy_id": "uuid NULL",
+        "active": "boolean NOT NULL DEFAULT true",
+        "status": "character varying(16) NOT NULL DEFAULT 'PENDING'::character varying",
+        "flapping": "boolean NOT NULL DEFAULT false",
+        "consecutive_failures": "integer NOT NULL DEFAULT 0",
+        "consecutive_successes": "integer NOT NULL DEFAULT 0",
+        "consecutive_slow": "integer NOT NULL DEFAULT 0",
+        "first_failure_at": "timestamp with time zone NULL",
+        "last_failure_type": "character varying(32) NULL",
+        "last_checked_at": "timestamp with time zone NULL",
+        "last_response_time_ms": "integer NULL",
+        "last_status_code": "integer NULL",
+        "last_status_change_at": "timestamp with time zone NULL",
+        "next_check_at": "timestamp with time zone NULL",
+        "version": "bigint NOT NULL DEFAULT 0",
+        "created_by": "uuid NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "monitors_auth_type_check": "CHECK (auth_type::text = ANY (ARRAY['NONE'::character varying, 'BEARER'::character varying, 'BASIC'::character varying, 'API_KEY'::character varying, 'CUSTOM_HEADERS'::character varying]::text[]))",
+        "monitors_check_interval_seconds_check": "CHECK (check_interval_seconds >= 10 AND check_interval_seconds <= 86400)",
+        "monitors_created_by_fkey": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL",
+        "monitors_degraded_threshold_check": "CHECK (degraded_threshold >= 1 AND degraded_threshold <= 20)",
+        "monitors_failure_threshold_check": "CHECK (failure_threshold >= 1 AND failure_threshold <= 20)",
+        "monitors_http_method_check": "CHECK (http_method::text = ANY (ARRAY['GET'::character varying, 'HEAD'::character varying, 'POST'::character varying]::text[]))",
+        "monitors_max_response_time_ms_check": "CHECK (max_response_time_ms >= 50 AND max_response_time_ms <= 60000)",
+        "monitors_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "monitors_pkey": "PRIMARY KEY (id)",
+        "monitors_recovery_policy_id_fkey": "FOREIGN KEY (recovery_policy_id) REFERENCES recovery_policies(id) ON DELETE SET NULL",
+        "monitors_recovery_threshold_check": "CHECK (recovery_threshold >= 1 AND recovery_threshold <= 20)",
+        "monitors_retry_count_check": "CHECK (retry_count >= 0 AND retry_count <= 3)",
+        "monitors_retry_delay_ms_check": "CHECK (retry_delay_ms >= 0 AND retry_delay_ms <= 10000)",
+        "monitors_status_check": "CHECK (status::text = ANY (ARRAY['UP'::character varying, 'DEGRADED'::character varying, 'DOWN'::character varying, 'PAUSED'::character varying, 'PENDING'::character varying]::text[]))",
+        "monitors_timeout_ms_check": "CHECK (timeout_ms >= 500 AND timeout_ms <= 30000)",
+        "ux_monitor_name": "UNIQUE (organization_id, name)"
+      },
+      "indexes": {
+        "ix_monitors_due": "CREATE INDEX ix_monitors_due ON public.monitors USING btree (next_check_at) WHERE (active = true)",
+        "ix_monitors_org_status": "CREATE INDEX ix_monitors_org_status ON public.monitors USING btree (organization_id, status)",
+        "monitors_pkey": "CREATE UNIQUE INDEX monitors_pkey ON public.monitors USING btree (id)",
+        "ux_monitor_name": "CREATE UNIQUE INDEX ux_monitor_name ON public.monitors USING btree (organization_id, name)"
+      }
+    },
+    "notification_channels": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "name": "character varying(120) NOT NULL",
+        "type": "character varying(16) NOT NULL",
+        "config_enc": "text NOT NULL",
+        "config_hint": "character varying(255) NULL",
+        "min_severity": "character varying(16) NOT NULL DEFAULT 'WARNING'::character varying",
+        "monitor_ids": "text NULL",
+        "notify_on_open": "boolean NOT NULL DEFAULT true",
+        "notify_on_resolve": "boolean NOT NULL DEFAULT true",
+        "notify_on_escalation": "boolean NOT NULL DEFAULT true",
+        "cooldown_seconds": "integer NOT NULL DEFAULT 300",
+        "enabled": "boolean NOT NULL DEFAULT true",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "notification_channels_cooldown_seconds_check": "CHECK (cooldown_seconds >= 0 AND cooldown_seconds <= 86400)",
+        "notification_channels_min_severity_check": "CHECK (min_severity::text = ANY (ARRAY['INFO'::character varying, 'WARNING'::character varying, 'MAJOR'::character varying, 'CRITICAL'::character varying]::text[]))",
+        "notification_channels_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "notification_channels_pkey": "PRIMARY KEY (id)",
+        "notification_channels_type_check": "CHECK (type::text = ANY (ARRAY['EMAIL'::character varying, 'SLACK'::character varying, 'WEBHOOK'::character varying]::text[]))",
+        "ux_channel_name": "UNIQUE (organization_id, name)"
+      },
+      "indexes": {
+        "notification_channels_pkey": "CREATE UNIQUE INDEX notification_channels_pkey ON public.notification_channels USING btree (id)",
+        "ux_channel_name": "CREATE UNIQUE INDEX ux_channel_name ON public.notification_channels USING btree (organization_id, name)"
+      }
+    },
+    "notification_events": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "channel_id": "uuid NULL",
+        "incident_id": "uuid NULL",
+        "monitor_id": "uuid NULL",
+        "event_type": "character varying(32) NOT NULL",
+        "dedup_key": "character varying(200) NOT NULL",
+        "subject": "character varying(255) NOT NULL",
+        "body": "character varying(4000) NOT NULL",
+        "severity": "character varying(16) NULL",
+        "status": "character varying(16) NOT NULL",
+        "attempts": "integer NOT NULL DEFAULT 0",
+        "max_attempts": "integer NOT NULL DEFAULT 5",
+        "next_attempt_at": "timestamp with time zone NULL",
+        "last_error": "character varying(500) NULL",
+        "sent_at": "timestamp with time zone NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "notification_events_channel_id_fkey": "FOREIGN KEY (channel_id) REFERENCES notification_channels(id) ON DELETE CASCADE",
+        "notification_events_incident_id_fkey": "FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE",
+        "notification_events_monitor_id_fkey": "FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+        "notification_events_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "notification_events_pkey": "PRIMARY KEY (id)",
+        "notification_events_status_check": "CHECK (status::text = ANY (ARRAY['PENDING'::character varying, 'SENDING'::character varying, 'SENT'::character varying, 'FAILED'::character varying, 'SUPPRESSED'::character varying]::text[]))",
+        "ux_notification_dedup": "UNIQUE (dedup_key)"
+      },
+      "indexes": {
+        "ix_notification_due": "CREATE INDEX ix_notification_due ON public.notification_events USING btree (next_attempt_at) WHERE ((status)::text = ANY ((ARRAY['PENDING'::character varying, 'FAILED'::character varying])::text[]))",
+        "ix_notification_org_time": "CREATE INDEX ix_notification_org_time ON public.notification_events USING btree (organization_id, created_at DESC)",
+        "notification_events_pkey": "CREATE UNIQUE INDEX notification_events_pkey ON public.notification_events USING btree (id)",
+        "ux_notification_dedup": "CREATE UNIQUE INDEX ux_notification_dedup ON public.notification_events USING btree (dedup_key)"
+      }
+    },
+    "organization_invitations": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "email": "character varying(320) NOT NULL",
+        "role": "character varying(16) NOT NULL",
+        "token_hash": "character varying(64) NOT NULL",
+        "invited_by": "uuid NULL",
+        "status": "character varying(16) NOT NULL DEFAULT 'PENDING'::character varying",
+        "expires_at": "timestamp with time zone NOT NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "organization_invitations_invited_by_fkey": "FOREIGN KEY (invited_by) REFERENCES users(id) ON DELETE SET NULL",
+        "organization_invitations_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "organization_invitations_pkey": "PRIMARY KEY (id)",
+        "organization_invitations_role_check": "CHECK (role::text = ANY (ARRAY['ADMIN'::character varying, 'MEMBER'::character varying, 'VIEWER'::character varying]::text[]))",
+        "organization_invitations_status_check": "CHECK (status::text = ANY (ARRAY['PENDING'::character varying, 'ACCEPTED'::character varying, 'REVOKED'::character varying]::text[]))",
+        "organization_invitations_token_hash_key": "UNIQUE (token_hash)"
+      },
+      "indexes": {
+        "ix_invitations_email": "CREATE INDEX ix_invitations_email ON public.organization_invitations USING btree (lower((email)::text), status)",
+        "ix_invitations_org": "CREATE INDEX ix_invitations_org ON public.organization_invitations USING btree (organization_id, status)",
+        "organization_invitations_pkey": "CREATE UNIQUE INDEX organization_invitations_pkey ON public.organization_invitations USING btree (id)",
+        "organization_invitations_token_hash_key": "CREATE UNIQUE INDEX organization_invitations_token_hash_key ON public.organization_invitations USING btree (token_hash)"
+      }
+    },
+    "organization_members": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "user_id": "uuid NOT NULL",
+        "role": "character varying(16) NOT NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "organization_members_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "organization_members_pkey": "PRIMARY KEY (id)",
+        "organization_members_role_check": "CHECK (role::text = ANY (ARRAY['ADMIN'::character varying, 'MEMBER'::character varying, 'VIEWER'::character varying]::text[]))",
+        "organization_members_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE",
+        "ux_org_member": "UNIQUE (organization_id, user_id)"
+      },
+      "indexes": {
+        "ix_org_members_user": "CREATE INDEX ix_org_members_user ON public.organization_members USING btree (user_id)",
+        "organization_members_pkey": "CREATE UNIQUE INDEX organization_members_pkey ON public.organization_members USING btree (id)",
+        "ux_org_member": "CREATE UNIQUE INDEX ux_org_member ON public.organization_members USING btree (organization_id, user_id)"
+      }
+    },
+    "organizations": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "name": "character varying(120) NOT NULL",
+        "slug": "character varying(80) NOT NULL",
+        "check_retention_days": "integer NOT NULL DEFAULT 30",
+        "incident_seq": "bigint NOT NULL DEFAULT 0",
+        "created_by": "uuid NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "organizations_check_retention_days_check": "CHECK (check_retention_days >= 1 AND check_retention_days <= 365)",
+        "organizations_created_by_fkey": "FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL",
+        "organizations_pkey": "PRIMARY KEY (id)",
+        "organizations_slug_key": "UNIQUE (slug)"
+      },
+      "indexes": {
+        "organizations_pkey": "CREATE UNIQUE INDEX organizations_pkey ON public.organizations USING btree (id)",
+        "organizations_slug_key": "CREATE UNIQUE INDEX organizations_slug_key ON public.organizations USING btree (slug)"
+      }
+    },
+    "recovery_executions": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "incident_id": "uuid NOT NULL",
+        "monitor_id": "uuid NOT NULL",
+        "policy_id": "uuid NULL",
+        "status": "character varying(20) NOT NULL",
+        "phase": "character varying(16) NOT NULL DEFAULT 'ACTION'::character varying",
+        "attempt": "integer NOT NULL DEFAULT 0",
+        "max_attempts": "integer NOT NULL",
+        "next_run_at": "timestamp with time zone NULL",
+        "lease_until": "timestamp with time zone NULL",
+        "started_at": "timestamp with time zone NULL",
+        "finished_at": "timestamp with time zone NULL",
+        "approved_by": "uuid NULL",
+        "outcome_message": "character varying(1000) NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "recovery_executions_approved_by_fkey": "FOREIGN KEY (approved_by) REFERENCES users(id) ON DELETE SET NULL",
+        "recovery_executions_incident_id_fkey": "FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE",
+        "recovery_executions_monitor_id_fkey": "FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+        "recovery_executions_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "recovery_executions_phase_check": "CHECK (phase::text = ANY (ARRAY['ACTION'::character varying, 'VERIFY'::character varying]::text[]))",
+        "recovery_executions_pkey": "PRIMARY KEY (id)",
+        "recovery_executions_policy_id_fkey": "FOREIGN KEY (policy_id) REFERENCES recovery_policies(id) ON DELETE SET NULL",
+        "recovery_executions_status_check": "CHECK (status::text = ANY (ARRAY['PENDING_APPROVAL'::character varying, 'SCHEDULED'::character varying, 'RUNNING'::character varying, 'SUCCEEDED'::character varying, 'FAILED'::character varying, 'ESCALATED'::character varying, 'CANCELLED'::character varying, 'REJECTED'::character varying]::text[]))"
+      },
+      "indexes": {
+        "ix_recovery_due": "CREATE INDEX ix_recovery_due ON public.recovery_executions USING btree (next_run_at) WHERE ((status)::text = ANY ((ARRAY['SCHEDULED'::character varying, 'RUNNING'::character varying])::text[]))",
+        "ix_recovery_org_time": "CREATE INDEX ix_recovery_org_time ON public.recovery_executions USING btree (organization_id, created_at DESC)",
+        "recovery_executions_pkey": "CREATE UNIQUE INDEX recovery_executions_pkey ON public.recovery_executions USING btree (id)",
+        "ux_recovery_active_incident": "CREATE UNIQUE INDEX ux_recovery_active_incident ON public.recovery_executions USING btree (incident_id) WHERE ((status)::text = ANY ((ARRAY['PENDING_APPROVAL'::character varying, 'SCHEDULED'::character varying, 'RUNNING'::character varying])::text[]))"
+      }
+    },
+    "recovery_policies": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "name": "character varying(120) NOT NULL",
+        "description": "character varying(500) NULL",
+        "enabled": "boolean NOT NULL DEFAULT true",
+        "min_severity": "character varying(16) NOT NULL DEFAULT 'MAJOR'::character varying",
+        "actions": "character varying(255) NOT NULL",
+        "initial_delay_seconds": "integer NOT NULL DEFAULT 10",
+        "max_attempts": "integer NOT NULL DEFAULT 3",
+        "backoff_base_seconds": "integer NOT NULL DEFAULT 10",
+        "backoff_multiplier": "numeric(4,2) NOT NULL DEFAULT 2.0",
+        "max_backoff_seconds": "integer NOT NULL DEFAULT 300",
+        "cooldown_seconds": "integer NOT NULL DEFAULT 600",
+        "action_timeout_seconds": "integer NOT NULL DEFAULT 10",
+        "verification_checks": "integer NOT NULL DEFAULT 2",
+        "verification_delay_seconds": "integer NOT NULL DEFAULT 5",
+        "requires_approval": "boolean NOT NULL DEFAULT false",
+        "webhook_url": "character varying(2048) NULL",
+        "webhook_secret_enc": "text NULL",
+        "webhook_idempotent": "boolean NOT NULL DEFAULT false",
+        "escalate_on_failure": "boolean NOT NULL DEFAULT true",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "recovery_policies_action_timeout_seconds_check": "CHECK (action_timeout_seconds >= 1 AND action_timeout_seconds <= 60)",
+        "recovery_policies_backoff_base_seconds_check": "CHECK (backoff_base_seconds >= 1 AND backoff_base_seconds <= 3600)",
+        "recovery_policies_backoff_multiplier_check": "CHECK (backoff_multiplier >= 1::numeric AND backoff_multiplier <= 10::numeric)",
+        "recovery_policies_cooldown_seconds_check": "CHECK (cooldown_seconds >= 0 AND cooldown_seconds <= 86400)",
+        "recovery_policies_initial_delay_seconds_check": "CHECK (initial_delay_seconds >= 0 AND initial_delay_seconds <= 3600)",
+        "recovery_policies_max_attempts_check": "CHECK (max_attempts >= 1 AND max_attempts <= 10)",
+        "recovery_policies_max_backoff_seconds_check": "CHECK (max_backoff_seconds >= 1 AND max_backoff_seconds <= 86400)",
+        "recovery_policies_min_severity_check": "CHECK (min_severity::text = ANY (ARRAY['INFO'::character varying, 'WARNING'::character varying, 'MAJOR'::character varying, 'CRITICAL'::character varying]::text[]))",
+        "recovery_policies_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "recovery_policies_pkey": "PRIMARY KEY (id)",
+        "recovery_policies_verification_checks_check": "CHECK (verification_checks >= 1 AND verification_checks <= 10)",
+        "recovery_policies_verification_delay_seconds_check": "CHECK (verification_delay_seconds >= 0 AND verification_delay_seconds <= 600)",
+        "ux_recovery_policy_name": "UNIQUE (organization_id, name)"
+      },
+      "indexes": {
+        "recovery_policies_pkey": "CREATE UNIQUE INDEX recovery_policies_pkey ON public.recovery_policies USING btree (id)",
+        "ux_recovery_policy_name": "CREATE UNIQUE INDEX ux_recovery_policy_name ON public.recovery_policies USING btree (organization_id, name)"
+      }
+    },
+    "recovery_steps": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "execution_id": "uuid NOT NULL",
+        "attempt": "integer NOT NULL",
+        "action": "character varying(32) NOT NULL",
+        "status": "character varying(16) NOT NULL",
+        "detail": "character varying(1000) NULL",
+        "duration_ms": "integer NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "recovery_steps_execution_id_fkey": "FOREIGN KEY (execution_id) REFERENCES recovery_executions(id) ON DELETE CASCADE",
+        "recovery_steps_pkey": "PRIMARY KEY (id)",
+        "recovery_steps_status_check": "CHECK (status::text = ANY (ARRAY['SUCCEEDED'::character varying, 'FAILED'::character varying, 'SKIPPED'::character varying]::text[]))"
+      },
+      "indexes": {
+        "ix_recovery_steps_exec": "CREATE INDEX ix_recovery_steps_exec ON public.recovery_steps USING btree (execution_id, created_at)",
+        "recovery_steps_pkey": "CREATE UNIQUE INDEX recovery_steps_pkey ON public.recovery_steps USING btree (id)"
+      }
+    },
+    "refresh_tokens": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "user_id": "uuid NOT NULL",
+        "token_hash": "character varying(64) NOT NULL",
+        "family_id": "uuid NOT NULL",
+        "expires_at": "timestamp with time zone NOT NULL",
+        "revoked_at": "timestamp with time zone NULL",
+        "replaced_by": "uuid NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "user_agent": "character varying(255) NULL",
+        "ip_address": "character varying(64) NULL"
+      },
+      "constraints": {
+        "refresh_tokens_pkey": "PRIMARY KEY (id)",
+        "refresh_tokens_token_hash_key": "UNIQUE (token_hash)",
+        "refresh_tokens_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+      },
+      "indexes": {
+        "ix_refresh_tokens_family": "CREATE INDEX ix_refresh_tokens_family ON public.refresh_tokens USING btree (family_id)",
+        "ix_refresh_tokens_user": "CREATE INDEX ix_refresh_tokens_user ON public.refresh_tokens USING btree (user_id)",
+        "refresh_tokens_pkey": "CREATE UNIQUE INDEX refresh_tokens_pkey ON public.refresh_tokens USING btree (id)",
+        "refresh_tokens_token_hash_key": "CREATE UNIQUE INDEX refresh_tokens_token_hash_key ON public.refresh_tokens USING btree (token_hash)"
+      }
+    },
+    "status_page_announcements": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "status_page_id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "kind": "character varying(16) NOT NULL",
+        "title": "character varying(160) NOT NULL",
+        "body": "character varying(2000) NOT NULL",
+        "starts_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "ends_at": "timestamp with time zone NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "status_page_announcements_kind_check": "CHECK (kind::text = ANY (ARRAY['INCIDENT'::character varying, 'MAINTENANCE'::character varying, 'INFO'::character varying]::text[]))",
+        "status_page_announcements_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "status_page_announcements_pkey": "PRIMARY KEY (id)",
+        "status_page_announcements_status_page_id_fkey": "FOREIGN KEY (status_page_id) REFERENCES status_pages(id) ON DELETE CASCADE"
+      },
+      "indexes": {
+        "ix_announcements_page": "CREATE INDEX ix_announcements_page ON public.status_page_announcements USING btree (status_page_id, starts_at DESC)",
+        "status_page_announcements_pkey": "CREATE UNIQUE INDEX status_page_announcements_pkey ON public.status_page_announcements USING btree (id)"
+      }
+    },
+    "status_page_monitors": {
+      "columns": {
+        "status_page_id": "uuid NOT NULL",
+        "monitor_id": "uuid NOT NULL",
+        "display_name": "character varying(120) NOT NULL",
+        "position": "integer NOT NULL DEFAULT 0"
+      },
+      "constraints": {
+        "status_page_monitors_monitor_id_fkey": "FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE",
+        "status_page_monitors_pkey": "PRIMARY KEY (status_page_id, monitor_id)",
+        "status_page_monitors_status_page_id_fkey": "FOREIGN KEY (status_page_id) REFERENCES status_pages(id) ON DELETE CASCADE"
+      },
+      "indexes": {
+        "status_page_monitors_pkey": "CREATE UNIQUE INDEX status_page_monitors_pkey ON public.status_page_monitors USING btree (status_page_id, monitor_id)"
+      }
+    },
+    "status_pages": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "organization_id": "uuid NOT NULL",
+        "slug": "character varying(80) NOT NULL",
+        "title": "character varying(120) NOT NULL",
+        "description": "character varying(1000) NULL",
+        "published": "boolean NOT NULL DEFAULT true",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "status_pages_organization_id_fkey": "FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE",
+        "status_pages_pkey": "PRIMARY KEY (id)",
+        "status_pages_slug_key": "UNIQUE (slug)"
+      },
+      "indexes": {
+        "ix_status_pages_org": "CREATE INDEX ix_status_pages_org ON public.status_pages USING btree (organization_id)",
+        "status_pages_pkey": "CREATE UNIQUE INDEX status_pages_pkey ON public.status_pages USING btree (id)",
+        "status_pages_slug_key": "CREATE UNIQUE INDEX status_pages_slug_key ON public.status_pages USING btree (slug)"
+      }
+    },
+    "users": {
+      "columns": {
+        "id": "uuid NOT NULL",
+        "email": "character varying(320) NOT NULL",
+        "password_hash": "character varying(100) NOT NULL",
+        "full_name": "character varying(120) NOT NULL",
+        "email_verified": "boolean NOT NULL DEFAULT false",
+        "email_verify_token_hash": "character varying(64) NULL",
+        "password_reset_token_hash": "character varying(64) NULL",
+        "password_reset_expires_at": "timestamp with time zone NULL",
+        "theme": "character varying(10) NOT NULL DEFAULT 'dark'::character varying",
+        "notify_email": "boolean NOT NULL DEFAULT true",
+        "notify_in_app": "boolean NOT NULL DEFAULT true",
+        "last_login_at": "timestamp with time zone NULL",
+        "created_at": "timestamp with time zone NOT NULL DEFAULT now()",
+        "updated_at": "timestamp with time zone NOT NULL DEFAULT now()"
+      },
+      "constraints": {
+        "users_pkey": "PRIMARY KEY (id)"
+      },
+      "indexes": {
+        "users_pkey": "CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)",
+        "ux_users_email": "CREATE UNIQUE INDEX ux_users_email ON public.users USING btree (lower((email)::text))"
+      }
+    }
+  },
+  "sequences": [
+    "audit_logs_id_seq",
+    "monitor_checks_id_seq"
+  ]
+}

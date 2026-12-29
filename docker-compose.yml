@@ -1,0 +1,140 @@
+# SentinelOps - full stack (Node.js backend).
+#   cp .env.example .env   # fill in the secrets
+#   docker compose up -d --build
+# Development stack with the demo API and a mail catcher:
+#   docker compose --env-file .env.dev -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+name: sentinelops
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://${POSTGRES_USER:-sentinelops}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-sentinelops}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
+  OPS_USERNAME: ${OPS_USERNAME:-ops}
+  OPS_PASSWORD: ${OPS_PASSWORD:?set OPS_PASSWORD in .env}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8088}
+  CORS_ALLOWED_ORIGINS: ${PUBLIC_BASE_URL:-http://localhost:8088}
+  TRUST_PROXY: ${TRUST_PROXY:-loopback, linklocal, uniquelocal}
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_AUTH: ${SMTP_AUTH:-true}
+  SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+  MAIL_FROM: ${MAIL_FROM:-alerts@sentinelops.local}
+  SSRF_ALLOWED_HOSTS: ${SSRF_ALLOWED_HOSTS:-}
+  SSRF_ALLOWED_PORTS: ${SSRF_ALLOWED_PORTS:-80,443,8080,8443}
+  EXPOSE_DEV_TOKENS: ${EXPOSE_DEV_TOKENS:-false}
+  SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
+  LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-10}
+  LOGIN_LOCKOUT_SECONDS: ${LOGIN_LOCKOUT_SECONDS:-900}
+  ANALYTICS_CACHE_SECONDS: ${ANALYTICS_CACHE_SECONDS:-15}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sentinelops}
+      POSTGRES_USER: ${POSTGRES_USER:-sentinelops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    stop_grace_period: 30s
+    networks: [internal]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" --no-auth-warning ping | grep PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    networks: [internal]
+
+  # One-shot: applies Prisma migrations (adopts a database created by the former Java edition without DDL).
+  migrate:
+    build: ./sentinelops-backend
+    image: sentinelops/backend:latest
+    restart: "no"
+    entrypoint: ["node", "dist/db/migrate.js"]
+    environment:
+      <<: *backend-env
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal]
+
+  # API role: REST, WebSocket (STOMP), scheduler, notification dispatcher, rollups and retention.
+  backend:
+    image: sentinelops/backend:latest
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      SENTINELOPS_ROLE: api
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 6
+    networks: [internal, egress]
+
+  # Worker role: health checks and recovery workflows. `docker compose up -d --scale worker=3` for more capacity.
+  worker:
+    image: sentinelops/backend:latest
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      SENTINELOPS_ROLE: worker
+      MAX_CONCURRENT_CHECKS: ${MAX_CONCURRENT_CHECKS:-32}
+      RECOVERY_MAX_CONCURRENT: ${RECOVERY_MAX_CONCURRENT:-4}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    stop_grace_period: 40s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 6
+    networks: [internal, egress]
+
+  # nginx: serves the SPA and proxies /api, /ws and Swagger to the backend.
+  frontend:
+    build: ./sentinelops-frontend
+    image: sentinelops/frontend:latest
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8088}:80"
+    depends_on:
+      backend: { condition: service_healthy }
+    networks: [internal]
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  internal:
+  egress:

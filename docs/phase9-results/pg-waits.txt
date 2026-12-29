@@ -1,0 +1,111 @@
+CPU:-:active
+Client:ClientRead:idle in transaction
+IO:WALSync:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:active
+Client:ClientRead:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:active
+CPU:-:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:active
+CPU:-:active
+CPU:-:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:active
+Client:ClientRead:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:active
+CPU:-:active
+CPU:-:active
+Client:ClientRead:idle in transaction
+CPU:-:active
+CPU:-:active
+CPU:-:active
+Client:ClientRead:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:active
+Client:ClientRead:idle in transaction
+CPU:-:active
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+Client:ClientRead:idle in transaction
+CPU:-:active
+CPU:-:active

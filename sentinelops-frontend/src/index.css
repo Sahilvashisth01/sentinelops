@@ -1,0 +1,79 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root, .dark {
+    --background: 222 47% 5.5%;
+    --foreground: 214 32% 91%;
+    --sidebar: 223 45% 7.5%;
+    --card: 222 42% 8%;
+    --card-foreground: 214 32% 91%;
+    --popover: 222 42% 9%;
+    --popover-foreground: 214 32% 91%;
+    --primary: 217 91% 64%;
+    --primary-foreground: 222 47% 8%;
+    --secondary: 218 33% 14%;
+    --secondary-foreground: 214 32% 91%;
+    --muted: 218 33% 13%;
+    --muted-foreground: 216 15% 60%;
+    --accent: 218 33% 15%;
+    --accent-foreground: 214 32% 95%;
+    --destructive: 351 83% 61%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 218 30% 16%;
+    --input: 218 30% 18%;
+    --ring: 217 91% 64%;
+    --radius: 0.6rem;
+    --status-up: 152 62% 50%;
+    --status-degraded: 38 92% 58%;
+    --status-down: 351 83% 62%;
+    --status-paused: 215 16% 52%;
+    --status-pending: 199 89% 60%;
+    color-scheme: dark;
+  }
+  .light {
+    --background: 220 33% 98%;
+    --foreground: 222 47% 11%;
+    --sidebar: 220 30% 96%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 221 83% 53%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 20% 93%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 220 20% 94%;
+    --muted-foreground: 220 9% 42%;
+    --accent: 220 20% 92%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 351 75% 50%;
+    --border: 220 16% 88%;
+    --input: 220 16% 85%;
+    --ring: 221 83% 53%;
+    --status-up: 152 65% 38%;
+    --status-degraded: 32 92% 46%;
+    --status-down: 351 75% 50%;
+    --status-paused: 215 14% 50%;
+    --status-pending: 199 89% 45%;
+    color-scheme: light;
+  }
+  * { @apply border-border; }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+  ::selection { background: hsl(var(--primary) / 0.3); }
+}
+
+@layer utilities {
+  .tabular { font-variant-numeric: tabular-nums; }
+  .scrollbar-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 8px; }
+  .bg-grid {
+    background-image: linear-gradient(hsl(var(--border) / 0.35) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(var(--border) / 0.35) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+}
